@@ -18,8 +18,8 @@ def main(page: ft.Page) -> None:
     page.padding = 0
     page.window.width = 1260
     page.window.height = 820
-    page.window.min_width = 920
-    page.window.min_height = 640
+    page.window.min_width = 340
+    page.window.min_height = 540
 
     state = {
         "tab": 0,
@@ -38,24 +38,30 @@ def main(page: ft.Page) -> None:
         "ai_busy": False,
     }
 
+    def is_mobile() -> bool:
+        return (page.width or 1000) < 760
+
+    def dlg_width() -> float:
+        return min(420, max(260, (page.width or 420) - 56))
+
     def notify(msg: str, color: str = ft.Colors.INDIGO_400) -> None:
         snack = ft.SnackBar(content=ft.Text(msg, color=ft.Colors.WHITE), bgcolor=color)
         page.show_dialog(snack)
 
     def animated_card(
         content: ft.Control,
-        padding: int = 16,
+        padding: int = 14,
         radius: int = 14,
         accent: str | None = None,
-        expand: bool = False,
+        col: dict | None = None,
         on_click=None,
     ) -> ft.Container:
-        """Карточка с плавной hover-анимацией масштаба и подсветкой границы."""
+        """Адаптивная карточка с плавной hover-анимацией."""
         base_border = ft.Colors.with_opacity(0.11, ft.Colors.WHITE)
         hover_border = accent or ft.Colors.INDIGO_400
 
         card = ft.Container(
-            expand=expand,
+            col=col,
             padding=padding,
             border_radius=radius,
             border=ft.Border.all(1, base_border),
@@ -68,6 +74,8 @@ def main(page: ft.Page) -> None:
         )
 
         def on_hover(e):
+            if is_mobile():
+                return
             is_h = e.data is True or str(e.data).lower() == "true"
             card.scale = 1.012 if is_h else 1.0
             card.border = ft.Border.all(1.3 if is_h else 1, hover_border if is_h else base_border)
@@ -79,7 +87,7 @@ def main(page: ft.Page) -> None:
 
     def chip_btn(label: str, active: bool, on_click, accent: str = ft.Colors.INDIGO_400) -> ft.Container:
         return ft.Container(
-            padding=ft.Padding.symmetric(horizontal=14, vertical=7),
+            padding=ft.Padding.symmetric(horizontal=13, vertical=7),
             border_radius=20,
             bgcolor=accent if active else ft.Colors.with_opacity(0.05, ft.Colors.WHITE),
             border=ft.Border.all(1, accent if active else ft.Colors.with_opacity(0.12, ft.Colors.WHITE)),
@@ -96,15 +104,15 @@ def main(page: ft.Page) -> None:
     tab_switcher = ft.AnimatedSwitcher(
         content=ft.Container(),
         transition=ft.AnimatedSwitcherTransition.FADE,
-        duration=260,
-        reverse_duration=150,
+        duration=250,
+        reverse_duration=140,
         switch_in_curve=ft.AnimationCurve.EASE_OUT_CUBIC,
         expand=True,
     )
 
     content_host = ft.Container(
         expand=True,
-        padding=24,
+        padding=12 if is_mobile() else 24,
         gradient=ft.LinearGradient(
             begin=ft.Alignment(-1, -1),
             end=ft.Alignment(1, 1),
@@ -117,7 +125,7 @@ def main(page: ft.Page) -> None:
         content=tab_switcher,
     )
 
-    # ---------- ДИАЛОГИ ПРОЕКТОВ И ЗАДАЧ ----------
+    # ---------- ДИАЛОГИ ----------
     def open_project_dialog(existing: dict | None = None) -> None:
         is_edit = existing is not None
         name_f = ft.TextField(label="Название проекта", value=existing["name"] if is_edit else "", autofocus=True)
@@ -154,7 +162,7 @@ def main(page: ft.Page) -> None:
         dlg = ft.AlertDialog(
             modal=True,
             title=ft.Text("Редактировать проект" if is_edit else "Новый проект"),
-            content=ft.Column([name_f, client_f, budget_f, status_dd], tight=True, width=400),
+            content=ft.Column([name_f, client_f, budget_f, status_dd], tight=True, width=dlg_width()),
             actions=[
                 ft.TextButton(content="Отмена", on_click=lambda _: page.pop_dialog()),
                 ft.FilledButton(content="Сохранить", on_click=save),
@@ -202,7 +210,7 @@ def main(page: ft.Page) -> None:
         dlg = ft.AlertDialog(
             modal=True,
             title=ft.Text("Редактировать задачу" if is_edit else "Новая задача"),
-            content=ft.Column([proj_dd, title_f, prio_dd, due_f], tight=True, width=410),
+            content=ft.Column([proj_dd, title_f, prio_dd, due_f], tight=True, width=dlg_width()),
             actions=[
                 ft.TextButton(content="Отмена", on_click=lambda _: page.pop_dialog()),
                 ft.FilledButton(content="Сохранить", on_click=save),
@@ -217,12 +225,12 @@ def main(page: ft.Page) -> None:
             return
 
         proj_dd = ft.Dropdown(
-            label="В какой проект добавить задачи",
+            label="Проект для задач",
             value=str(projects[0]["id"]),
             options=[ft.dropdown.Option(str(p["id"]), p["name"]) for p in projects],
         )
         goal_f = ft.TextField(
-            label="Опишите цель (например: Сделать Telegram-бота оплаты)",
+            label="Опишите цель (напр. Запустить бота)",
             multiline=True,
             min_lines=2,
             autofocus=True,
@@ -256,11 +264,11 @@ def main(page: ft.Page) -> None:
 
         dlg = ft.AlertDialog(
             modal=True,
-            title=ft.Text("✨ Разбить цель на задачи (AI)"),
-            content=ft.Column([proj_dd, goal_f], tight=True, width=430),
+            title=ft.Text("✨ Разбить цель (AI)"),
+            content=ft.Column([proj_dd, goal_f], tight=True, width=dlg_width()),
             actions=[
                 ft.TextButton(content="Отмена", on_click=lambda _: page.pop_dialog()),
-                ft.FilledButton(content="Сгенерировать", icon=ft.Icons.AUTO_AWESOME, on_click=submit),
+                ft.FilledButton(content="Создать", icon=ft.Icons.AUTO_AWESOME, on_click=submit),
             ],
         )
         page.show_dialog(dlg)
@@ -300,7 +308,7 @@ def main(page: ft.Page) -> None:
         dlg = ft.AlertDialog(
             modal=True,
             title=ft.Text("Новая операция"),
-            content=ft.Column([kind_dd, proj_dd, amount_f, note_f], tight=True, width=400),
+            content=ft.Column([kind_dd, proj_dd, amount_f, note_f], tight=True, width=dlg_width()),
             actions=[
                 ft.TextButton(content="Отмена", on_click=lambda _: page.pop_dialog()),
                 ft.FilledButton(content="Сохранить", on_click=save),
@@ -331,7 +339,7 @@ def main(page: ft.Page) -> None:
         dlg = ft.AlertDialog(
             modal=True,
             title=ft.Text("Новая заметка"),
-            content=ft.Column([proj_dd, title_f, body_f], tight=True, width=420),
+            content=ft.Column([proj_dd, title_f, body_f], tight=True, width=dlg_width()),
             actions=[
                 ft.TextButton(content="Отмена", on_click=lambda _: page.pop_dialog()),
                 ft.FilledButton(content="Сохранить", on_click=save),
@@ -343,6 +351,7 @@ def main(page: ft.Page) -> None:
         state["task_project"] = str(project_id)
         state["tab"] = 1
         rail.selected_index = 1
+        nav_bar.selected_index = 1
         render(animate_tab=True)
 
     # ---------- РАЗДЕЛ 1: ДАШБОРД ----------
@@ -350,29 +359,30 @@ def main(page: ft.Page) -> None:
         s = db.get_summary()
         projects = db.get_projects()
         active_tasks = db.get_tasks(status="В работе")[:6]
+        mob = is_mobile()
 
         def kpi_card(title: str, value: str, icon: ft.IconData, accent: str) -> ft.Container:
             return animated_card(
-                expand=True,
-                padding=18,
+                col={"xs": 6, "md": 3},
+                padding=14 if mob else 18,
                 accent=accent,
                 content=ft.Column(
                     [
                         ft.Row(
                             [
-                                ft.Text(title, size=13, color=ft.Colors.GREY_400, weight=ft.FontWeight.W_600),
+                                ft.Text(title, size=12 if mob else 13, color=ft.Colors.GREY_400, weight=ft.FontWeight.W_600),
                                 ft.Container(
-                                    padding=8,
+                                    padding=6 if mob else 8,
                                     border_radius=10,
                                     bgcolor=ft.Colors.with_opacity(0.16, accent),
-                                    content=ft.Icon(icon, color=accent, size=18),
+                                    content=ft.Icon(icon, color=accent, size=16 if mob else 18),
                                 ),
                             ],
                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         ),
-                        ft.Text(value, size=24, weight=ft.FontWeight.BOLD),
+                        ft.Text(value, size=18 if mob else 24, weight=ft.FontWeight.BOLD),
                     ],
-                    spacing=8,
+                    spacing=6,
                 ),
             )
 
@@ -390,8 +400,8 @@ def main(page: ft.Page) -> None:
                         [
                             ft.Row(
                                 [
-                                    ft.Text(p["name"], weight=ft.FontWeight.W_600),
-                                    ft.Text(f"{done}/{total} задач →", size=12, color=ft.Colors.INDIGO_300),
+                                    ft.Text(p["name"], weight=ft.FontWeight.W_600, expand=True),
+                                    ft.Text(f"{done}/{total} →", size=12, color=ft.Colors.INDIGO_300),
                                 ],
                                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                             ),
@@ -406,7 +416,7 @@ def main(page: ft.Page) -> None:
             ft.ListTile(
                 leading=ft.Icon(ft.Icons.RADIO_BUTTON_UNCHECKED, color=ft.Colors.AMBER_400, size=18),
                 title=ft.Text(t["title"]),
-                subtitle=ft.Text(f"{t['project_name']} · {t['priority']} · до {t['due_date'] or '—'}"),
+                subtitle=ft.Text(f"{t['project_name']} · {t['priority']} · {t['due_date'] or '—'}"),
                 on_click=lambda _, tid=t["id"]: (db.toggle_task_status(tid), render(animate_tab=False)),
             )
             for t in active_tasks
@@ -418,63 +428,68 @@ def main(page: ft.Page) -> None:
                     [
                         ft.Column(
                             [
-                                ft.Text("Обзор рабочего пространства", size=26, weight=ft.FontWeight.BOLD),
-                                ft.Text("Клик по проекту открывает его задачи · SQLite + AI", color=ft.Colors.GREY_400),
+                                ft.Text("Обзор", size=22 if mob else 26, weight=ft.FontWeight.BOLD),
+                                ft.Text("Клик по проекту открывает его задачи", size=12, color=ft.Colors.GREY_400),
                             ],
                             spacing=2,
                         ),
                         ft.Row(
                             [
-                                ft.OutlinedButton(content="✨ Разбить цель (AI)", on_click=open_ai_decompose_dialog),
+                                ft.OutlinedButton(content="✨ Цель (AI)", on_click=open_ai_decompose_dialog),
                                 ft.OutlinedButton(content="+ Проект", on_click=lambda _: open_project_dialog()),
                                 ft.FilledButton(content="+ Задача", on_click=lambda _: open_task_dialog()),
-                            ]
+                            ],
+                            wrap=True,
+                            spacing=8,
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    wrap=True,
+                    run_spacing=10,
                 ),
-                ft.Row(
+                ft.ResponsiveRow(
                     [
                         kpi_card("Проекты", str(s["projects"]), ft.Icons.FOLDER_OPEN, ft.Colors.BLUE_400),
-                        kpi_card("Активные задачи", f"{s['tasks_active']} / {s['tasks_total']}", ft.Icons.CHECK_CIRCLE_OUTLINE, ft.Colors.AMBER_400),
+                        kpi_card("Активные", f"{s['tasks_active']} / {s['tasks_total']}", ft.Icons.CHECK_CIRCLE_OUTLINE, ft.Colors.AMBER_400),
                         kpi_card("Доходы", fmt_money(s["income"]), ft.Icons.TRENDING_UP, ft.Colors.GREEN_400),
-                        kpi_card("Чистый баланс", fmt_money(s["balance"]), ft.Icons.ACCOUNT_BALANCE_WALLET, ft.Colors.INDIGO_300),
+                        kpi_card("Баланс", fmt_money(s["balance"]), ft.Icons.ACCOUNT_BALANCE_WALLET, ft.Colors.INDIGO_300),
                     ],
-                    spacing=14,
+                    spacing=10,
+                    run_spacing=10,
                 ),
-                ft.Row(
+                ft.ResponsiveRow(
                     [
                         ft.Container(
-                            expand=True,
-                            padding=16,
+                            col={"xs": 12, "lg": 6},
+                            padding=14,
                             border_radius=14,
                             border=ft.Border.all(1, ft.Colors.with_opacity(0.1, ft.Colors.WHITE)),
                             content=ft.Column(
-                                [ft.Text("Прогресс по проектам (клик — фильтр)", size=16, weight=ft.FontWeight.BOLD), *proj_bars],
+                                [ft.Text("Прогресс по проектам", size=16, weight=ft.FontWeight.BOLD), *proj_bars],
                                 spacing=10,
                             ),
                         ),
                         ft.Container(
-                            expand=True,
-                            padding=16,
+                            col={"xs": 12, "lg": 6},
+                            padding=14,
                             border_radius=14,
                             border=ft.Border.all(1, ft.Colors.with_opacity(0.1, ft.Colors.WHITE)),
                             content=ft.Column(
-                                [ft.Text("Ближайшие задачи (клик — выполнить)", size=16, weight=ft.FontWeight.BOLD), *task_rows],
+                                [ft.Text("Ближайшие задачи", size=16, weight=ft.FontWeight.BOLD), *task_rows],
                                 spacing=4,
                             ),
                         ),
                     ],
-                    spacing=14,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
+                    spacing=12,
+                    run_spacing=12,
                 ),
             ],
-            spacing=18,
+            spacing=14,
             scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
 
-    # ---------- РАЗДЕЛ 2: ЗАДАЧИ (С ФИЛЬТРАЦИЕЙ ПО ПРОЕКТАМ) ----------
+    # ---------- РАЗДЕЛ 2: ЗАДАЧИ ----------
     def build_tasks() -> ft.Control:
         projects = db.get_projects()
         pid = None if state["task_project"] == "all" else int(state["task_project"])
@@ -485,6 +500,7 @@ def main(page: ft.Page) -> None:
             project_id=pid,
             sort_by=state["task_sort"],
         )
+        mob = is_mobile()
 
         def reset_task_filters(_):
             state["task_search"] = ""
@@ -506,7 +522,7 @@ def main(page: ft.Page) -> None:
             p_color = prio_colors.get(t["priority"], ft.Colors.BLUE_400)
             items.append(
                 animated_card(
-                    padding=12,
+                    padding=10 if mob else 12,
                     radius=12,
                     accent=p_color,
                     content=ft.Row(
@@ -523,13 +539,13 @@ def main(page: ft.Page) -> None:
                                         style=ft.TextStyle(decoration=ft.TextDecoration.LINE_THROUGH if done else None),
                                         color=ft.Colors.GREY_500 if done else None,
                                     ),
-                                    ft.Text(f"Проект: {t['project_name']} · Срок: {t['due_date'] or '—'}", size=12, color=ft.Colors.GREY_400),
+                                    ft.Text(f"{t['project_name']} · {t['due_date'] or '—'}", size=12, color=ft.Colors.GREY_400),
                                 ],
                                 expand=True,
                                 spacing=2,
                             ),
                             ft.Container(
-                                padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+                                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
                                 border_radius=20,
                                 bgcolor=ft.Colors.with_opacity(0.15, p_color),
                                 content=ft.Text(t["priority"], size=11, color=p_color),
@@ -542,7 +558,7 @@ def main(page: ft.Page) -> None:
                             ft.IconButton(
                                 icon=ft.Icons.DELETE_OUTLINE,
                                 icon_color=ft.Colors.RED_300,
-                                tooltip="Удалить задачу",
+                                tooltip="Удалить",
                                 on_click=lambda _, tid=t["id"]: (db.delete_task(tid), notify("Задача удалена", ft.Colors.RED_500), render(animate_tab=False)),
                             ),
                         ],
@@ -561,72 +577,77 @@ def main(page: ft.Page) -> None:
                     [
                         ft.Column(
                             [
-                                ft.Text("Задачи", size=26, weight=ft.FontWeight.BOLD),
-                                ft.Text(f"Найдено задач: {len(tasks)}", size=12, color=ft.Colors.GREY_400),
+                                ft.Text("Задачи", size=22 if mob else 26, weight=ft.FontWeight.BOLD),
+                                ft.Text(f"Найдено: {len(tasks)}", size=12, color=ft.Colors.GREY_400),
                             ],
                             spacing=2,
                         ),
                         ft.Row(
                             [
-                                ft.TextButton(content="Сбросить фильтры", on_click=reset_task_filters),
-                                ft.OutlinedButton(content="✨ Разбить цель (AI)", on_click=open_ai_decompose_dialog),
-                                ft.FilledButton(content="Добавить задачу", icon=ft.Icons.ADD, on_click=lambda _: open_task_dialog()),
-                            ]
+                                ft.TextButton(content="Сбросить", on_click=reset_task_filters),
+                                ft.OutlinedButton(content="✨ Цель (AI)", on_click=open_ai_decompose_dialog),
+                                ft.FilledButton(content="+ Задача", icon=ft.Icons.ADD, on_click=lambda _: open_task_dialog()),
+                            ],
+                            wrap=True,
+                            spacing=6,
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    wrap=True,
+                    run_spacing=8,
                 ),
-                ft.Row(
+                ft.ResponsiveRow(
                     [
                         ft.TextField(
+                            col={"xs": 12, "md": 4},
                             hint_text="Поиск по задаче или проекту...",
                             value=state["task_search"],
                             on_change=lambda e: (state.__setitem__("task_search", e.control.value or ""), render(animate_tab=False)),
                             prefix_icon=ft.Icons.SEARCH,
-                            expand=True,
                         ),
                         ft.Dropdown(
+                            col={"xs": 6, "md": 2},
                             label="Проект",
-                            width=210,
                             value=state["task_project"],
                             on_select=lambda e: (state.__setitem__("task_project", e.control.value), render(animate_tab=False)),
                             options=proj_options,
                         ),
                         ft.Dropdown(
+                            col={"xs": 6, "md": 2},
                             label="Статус",
-                            width=145,
                             value=state["task_status"],
                             on_select=lambda e: (state.__setitem__("task_status", e.control.value), render(animate_tab=False)),
                             options=[ft.dropdown.Option("Все"), ft.dropdown.Option("В работе"), ft.dropdown.Option("Готово")],
                         ),
                         ft.Dropdown(
+                            col={"xs": 6, "md": 2},
                             label="Приоритет",
-                            width=145,
                             value=state["task_priority"],
                             on_select=lambda e: (state.__setitem__("task_priority", e.control.value), render(animate_tab=False)),
                             options=[ft.dropdown.Option("Все"), ft.dropdown.Option("Высокий"), ft.dropdown.Option("Средний"), ft.dropdown.Option("Низкий")],
                         ),
                         ft.Dropdown(
+                            col={"xs": 6, "md": 2},
                             label="Сортировка",
-                            width=165,
                             value=state["task_sort"],
                             on_select=lambda e: (state.__setitem__("task_sort", e.control.value), render(animate_tab=False)),
                             options=[
-                                ft.dropdown.Option("active", "Сначала активные"),
-                                ft.dropdown.Option("priority", "По приоритету"),
-                                ft.dropdown.Option("due", "По дедлайну"),
+                                ft.dropdown.Option("active", "Активные"),
+                                ft.dropdown.Option("priority", "Приоритет"),
+                                ft.dropdown.Option("due", "Дедлайн"),
                             ],
                         ),
                     ],
-                    spacing=10,
+                    spacing=8,
+                    run_spacing=8,
                 ),
                 ft.Column(items or [ft.Text("Задачи по фильтру не найдены.", color=ft.Colors.GREY_400)], spacing=8, scroll=ft.ScrollMode.AUTO, expand=True),
             ],
-            spacing=14,
+            spacing=12,
             expand=True,
         )
 
-    # ---------- РАЗДЕЛ 3: ПРОЕКТЫ (ФИЛЬТРАЦИЯ + ПЕРЕХОД К ЗАДАЧАМ) ----------
+    # ---------- РАЗДЕЛ 3: ПРОЕКТЫ И ЗАМЕТКИ ----------
     def build_projects() -> ft.Control:
         all_projects = db.get_projects()
         projects = db.get_projects(
@@ -636,6 +657,7 @@ def main(page: ft.Page) -> None:
         )
         note_pid = None if state["note_project"] == "all" else int(state["note_project"])
         notes = db.get_notes(project_id=note_pid)
+        mob = is_mobile()
 
         status_colors = {
             "В работе": ft.Colors.INDIGO_400,
@@ -651,7 +673,7 @@ def main(page: ft.Page) -> None:
             st_col = status_colors.get(p["status"], ft.Colors.BLUE_400)
             cards.append(
                 animated_card(
-                    padding=16,
+                    padding=14,
                     accent=st_col,
                     content=ft.Column(
                         [
@@ -661,7 +683,7 @@ def main(page: ft.Page) -> None:
                                         [
                                             ft.Row(
                                                 [
-                                                    ft.Text(p["name"], size=17, weight=ft.FontWeight.BOLD),
+                                                    ft.Text(p["name"], size=16, weight=ft.FontWeight.BOLD),
                                                     ft.Container(
                                                         padding=ft.Padding.symmetric(horizontal=9, vertical=3),
                                                         border_radius=12,
@@ -670,31 +692,39 @@ def main(page: ft.Page) -> None:
                                                     ),
                                                 ],
                                                 spacing=8,
+                                                wrap=True,
                                             ),
                                             ft.Text(f"Клиент: {p['client']} · Бюджет: {fmt_money(p['budget'])}", color=ft.Colors.GREY_400, size=13),
                                         ],
                                         expand=True,
                                         spacing=4,
                                     ),
-                                    ft.OutlinedButton(
-                                        content=f"Задачи ({total}) →",
-                                        on_click=lambda _, pid=p["id"]: jump_to_project_tasks(pid),
+                                    ft.Row(
+                                        [
+                                            ft.OutlinedButton(
+                                                content=f"Задачи ({total}) →",
+                                                on_click=lambda _, pid=p["id"]: jump_to_project_tasks(pid),
+                                            ),
+                                            ft.IconButton(
+                                                icon=ft.Icons.EDIT_OUTLINED,
+                                                tooltip="Редактировать",
+                                                on_click=lambda _, proj_obj=p: open_project_dialog(proj_obj),
+                                            ),
+                                            ft.IconButton(
+                                                icon=ft.Icons.DELETE_OUTLINE,
+                                                icon_color=ft.Colors.RED_300,
+                                                tooltip="Удалить",
+                                                on_click=lambda _, pid=p["id"]: (db.delete_project(pid), notify("Проект удалён", ft.Colors.RED_500), render(animate_tab=False)),
+                                            ),
+                                        ],
+                                        spacing=4,
                                     ),
-                                    ft.IconButton(
-                                        icon=ft.Icons.EDIT_OUTLINED,
-                                        tooltip="Редактировать проект",
-                                        on_click=lambda _, proj_obj=p: open_project_dialog(proj_obj),
-                                    ),
-                                    ft.IconButton(
-                                        icon=ft.Icons.DELETE_OUTLINE,
-                                        icon_color=ft.Colors.RED_300,
-                                        tooltip="Удалить проект",
-                                        on_click=lambda _, pid=p["id"]: (db.delete_project(pid), notify("Проект удалён", ft.Colors.RED_500), render(animate_tab=False)),
-                                    ),
-                                ]
+                                ],
+                                wrap=True,
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                             ),
                             ft.ProgressBar(value=ratio, bar_height=6, border_radius=6, color=st_col),
-                            ft.Text(f"Выполнено задач: {done} из {total} · Создан: {p['created_at']}", color=ft.Colors.GREY_400, size=11),
+                            ft.Text(f"Выполнено задач: {done} из {total} · {p['created_at']}", color=ft.Colors.GREY_400, size=11),
                         ],
                         spacing=8,
                     ),
@@ -738,6 +768,7 @@ def main(page: ft.Page) -> None:
                 for st in ("Все", "В работе", "Готово", "Пауза")
             ],
             spacing=8,
+            wrap=True,
         )
 
         note_proj_opts = [ft.dropdown.Option("all", "Все заметки")] + [
@@ -750,33 +781,37 @@ def main(page: ft.Page) -> None:
                     [
                         ft.Column(
                             [
-                                ft.Text("Проекты и заметки", size=26, weight=ft.FontWeight.BOLD),
-                                ft.Text(f"Показано проектов: {len(projects)} из {len(all_projects)}", size=12, color=ft.Colors.GREY_400),
+                                ft.Text("Проекты и заметки", size=22 if mob else 26, weight=ft.FontWeight.BOLD),
+                                ft.Text(f"Показано: {len(projects)} из {len(all_projects)}", size=12, color=ft.Colors.GREY_400),
                             ],
                             spacing=2,
                         ),
                         ft.Row(
                             [
                                 ft.OutlinedButton(content="+ Заметка", icon=ft.Icons.NOTE_ADD_OUTLINED, on_click=open_add_note_dialog),
-                                ft.FilledButton(content="Новый проект", icon=ft.Icons.ADD, on_click=lambda _: open_project_dialog()),
-                            ]
+                                ft.FilledButton(content="+ Проект", icon=ft.Icons.ADD, on_click=lambda _: open_project_dialog()),
+                            ],
+                            wrap=True,
+                            spacing=8,
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    wrap=True,
+                    run_spacing=8,
                 ),
-                ft.Row(
+                ft.ResponsiveRow(
                     [
                         ft.TextField(
+                            col={"xs": 12, "md": 5},
                             hint_text="Поиск по проекту или клиенту...",
                             value=state["proj_search"],
                             on_change=lambda e: (state.__setitem__("proj_search", e.control.value or ""), render(animate_tab=False)),
                             prefix_icon=ft.Icons.SEARCH,
-                            expand=True,
                         ),
-                        status_chips,
+                        ft.Container(col={"xs": 12, "md": 4}, content=status_chips),
                         ft.Dropdown(
+                            col={"xs": 12, "md": 3},
                             label="Сортировка",
-                            width=170,
                             value=state["proj_sort"],
                             on_select=lambda e: (state.__setitem__("proj_sort", e.control.value), render(animate_tab=False)),
                             options=[
@@ -786,13 +821,15 @@ def main(page: ft.Page) -> None:
                             ],
                         ),
                     ],
-                    spacing=12,
+                    spacing=10,
+                    run_spacing=10,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                ft.Row(
+                ft.ResponsiveRow(
                     [
-                        ft.Column(cards or [ft.Text("Проекты по фильтру не найдены.", color=ft.Colors.GREY_400)], spacing=10, expand=3, scroll=ft.ScrollMode.AUTO),
+                        ft.Column(col={"xs": 12, "lg": 7}, controls=cards or [ft.Text("Проекты по фильтру не найдены.", color=ft.Colors.GREY_400)], spacing=10),
                         ft.Container(
-                            expand=2,
+                            col={"xs": 12, "lg": 5},
                             padding=14,
                             border_radius=14,
                             border=ft.Border.all(1, ft.Colors.with_opacity(0.1, ft.Colors.WHITE)),
@@ -802,7 +839,7 @@ def main(page: ft.Page) -> None:
                                         [
                                             ft.Text("Заметки", size=16, weight=ft.FontWeight.BOLD),
                                             ft.Dropdown(
-                                                width=170,
+                                                width=165,
                                                 value=state["note_project"],
                                                 on_select=lambda e: (state.__setitem__("note_project", e.control.value), render(animate_tab=False)),
                                                 options=note_proj_opts,
@@ -813,24 +850,24 @@ def main(page: ft.Page) -> None:
                                     *(note_cards or [ft.Text("Заметок нет.", color=ft.Colors.GREY_400)]),
                                 ],
                                 spacing=8,
-                                scroll=ft.ScrollMode.AUTO,
                             ),
                         ),
                     ],
-                    spacing=14,
-                    expand=True,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
+                    spacing=12,
+                    run_spacing=12,
                 ),
             ],
-            spacing=14,
+            spacing=12,
+            scroll=ft.ScrollMode.AUTO,
             expand=True,
         )
 
-    # ---------- РАЗДЕЛ 4: ФИНАНСЫ И БД (С ФИЛЬТРОМ ПО ПРОЕКТУ) ----------
+    # ---------- РАЗДЕЛ 4: ФИНАНСЫ И БД ----------
     def build_finance() -> ft.Control:
         projects = db.get_projects()
         tx_pid = None if state["tx_project"] == "all" else int(state["tx_project"])
         txs = db.get_transactions(kind=state["tx_kind"], project_id=tx_pid, search=state["tx_search"])
+        mob = is_mobile()
 
         filtered_inc = sum(t["amount"] for t in txs if t["kind"] == "income")
         filtered_exp = sum(t["amount"] for t in txs if t["kind"] == "expense")
@@ -892,36 +929,40 @@ def main(page: ft.Page) -> None:
             [
                 ft.Row(
                     [
-                        ft.Text("Финансы и База данных", size=26, weight=ft.FontWeight.BOLD),
+                        ft.Text("Финансы и БД", size=22 if mob else 26, weight=ft.FontWeight.BOLD),
                         ft.Row(
                             [
-                                ft.OutlinedButton(content="Экспорт JSON", icon=ft.Icons.DOWNLOAD, on_click=export_db),
-                                ft.OutlinedButton(content="Сброс демо-БД", icon=ft.Icons.RESTART_ALT, on_click=reset_db),
-                                ft.FilledButton(content="Операция", icon=ft.Icons.ADD, on_click=open_add_tx_dialog),
-                            ]
+                                ft.OutlinedButton(content="Экспорт", icon=ft.Icons.DOWNLOAD, on_click=export_db),
+                                ft.OutlinedButton(content="Сброс", icon=ft.Icons.RESTART_ALT, on_click=reset_db),
+                                ft.FilledButton(content="+ Операция", icon=ft.Icons.ADD, on_click=open_add_tx_dialog),
+                            ],
+                            wrap=True,
+                            spacing=6,
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    wrap=True,
+                    run_spacing=8,
                 ),
-                ft.Row(
+                ft.ResponsiveRow(
                     [
                         ft.TextField(
-                            hint_text="Поиск по комментарию или проекту...",
+                            col={"xs": 12, "md": 5},
+                            hint_text="Поиск по комментарию...",
                             value=state["tx_search"],
                             on_change=lambda e: (state.__setitem__("tx_search", e.control.value or ""), render(animate_tab=False)),
                             prefix_icon=ft.Icons.SEARCH,
-                            expand=True,
                         ),
                         ft.Dropdown(
+                            col={"xs": 6, "md": 4},
                             label="Проект",
-                            width=210,
                             value=state["tx_project"],
                             on_select=lambda e: (state.__setitem__("tx_project", e.control.value), render(animate_tab=False)),
                             options=tx_proj_opts,
                         ),
                         ft.Dropdown(
+                            col={"xs": 6, "md": 3},
                             label="Тип",
-                            width=165,
                             value=state["tx_kind"],
                             on_select=lambda e: (state.__setitem__("tx_kind", e.control.value), render(animate_tab=False)),
                             options=[
@@ -931,7 +972,8 @@ def main(page: ft.Page) -> None:
                             ],
                         ),
                     ],
-                    spacing=10,
+                    spacing=8,
+                    run_spacing=8,
                 ),
                 ft.Container(
                     padding=14,
@@ -943,18 +985,17 @@ def main(page: ft.Page) -> None:
                                 [
                                     ft.Text(f"Доходы: {fmt_money(filtered_inc)}", color=ft.Colors.GREEN_400, weight=ft.FontWeight.BOLD),
                                     ft.Text(f"Расходы: {fmt_money(filtered_exp)}", color=ft.Colors.RED_400, weight=ft.FontWeight.BOLD),
-                                    ft.Text(f"Баланс по выборке: {fmt_money(filtered_bal)}", weight=ft.FontWeight.BOLD),
-                                    ft.Container(expand=True),
-                                    ft.Text(f"Операций: {len(txs)}", size=12, color=ft.Colors.GREY_400),
+                                    ft.Text(f"Баланс: {fmt_money(filtered_bal)}", weight=ft.FontWeight.BOLD),
+                                    ft.Text(f"Записей: {len(txs)}", size=12, color=ft.Colors.GREY_400),
                                 ],
-                                spacing=16,
+                                spacing=14,
+                                wrap=True,
                             ),
                             ft.ProgressBar(value=inc_ratio, bar_height=8, border_radius=6, color=ft.Colors.GREEN_400, bgcolor=ft.Colors.RED_400),
                         ],
                         spacing=10,
                     ),
                 ),
-                ft.Text(f"Файл SQLite: {DB_PATH}", size=11, color=ft.Colors.GREY_500),
                 ft.Column(rows or [ft.Text("Операций по фильтру нет.", color=ft.Colors.GREY_400)], spacing=8, scroll=ft.ScrollMode.AUTO, expand=True),
             ],
             spacing=12,
@@ -964,10 +1005,11 @@ def main(page: ft.Page) -> None:
     # ---------- РАЗДЕЛ 5: AI-АССИСТЕНТ ----------
     def build_ai() -> ft.Control:
         history = db.get_ai_history()
-        url_f = ft.TextField(label="API Endpoint (OpenAI / Ollama / DeepSeek / Groq)", value=db.get_setting("ai_base_url"), expand=True)
-        model_f = ft.TextField(label="Модель", value=db.get_setting("ai_model"), width=200)
-        key_f = ft.TextField(label="API Key (для Ollama не нужен)", value=db.get_setting("ai_api_key"), password=True, can_reveal_password=True, width=230)
-        prompt_f = ft.TextField(hint_text="Спросите нейросеть о ваших проектах, задачах или финансах...", expand=True, disabled=state["ai_busy"])
+        mob = is_mobile()
+        url_f = ft.TextField(col={"xs": 12, "md": 5}, label="API Endpoint", value=db.get_setting("ai_base_url"))
+        model_f = ft.TextField(col={"xs": 6, "md": 3}, label="Модель", value=db.get_setting("ai_model"))
+        key_f = ft.TextField(col={"xs": 6, "md": 4}, label="API Key", value=db.get_setting("ai_api_key"), password=True, can_reveal_password=True)
+        prompt_f = ft.TextField(hint_text="Спросите нейросеть о проектах, задачах...", expand=True, disabled=state["ai_busy"])
 
         def apply_preset(url: str, mdl: str) -> None:
             url_f.value = url
@@ -981,7 +1023,7 @@ def main(page: ft.Page) -> None:
             db.set_setting("ai_base_url", url_f.value or "")
             db.set_setting("ai_model", model_f.value or "")
             db.set_setting("ai_api_key", key_f.value or "")
-            notify("Настройки нейросети сохранены в SQLite", ft.Colors.GREEN_600)
+            notify("Настройки нейросети сохранены", ft.Colors.GREEN_600)
 
         async def ask_async(question: str) -> None:
             db.add_ai_message("user", question)
@@ -1009,6 +1051,7 @@ def main(page: ft.Page) -> None:
 
         prompt_f.on_submit = lambda _: send_question()
 
+        bubble_w = min(680, max(230, (page.width or 420) - 80)) if mob else 680
         bubbles = []
         for m in history:
             is_user = m["role"] == "user"
@@ -1020,7 +1063,7 @@ def main(page: ft.Page) -> None:
                             border_radius=12,
                             bgcolor=ft.Colors.INDIGO_700 if is_user else ft.Colors.with_opacity(0.06, ft.Colors.WHITE),
                             border=None if is_user else ft.Border.all(1, ft.Colors.with_opacity(0.1, ft.Colors.WHITE)),
-                            width=680,
+                            width=bubble_w,
                             content=ft.Column(
                                 [
                                     ft.Text("Вы" if is_user else "PulseFlow AI", size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.INDIGO_200 if is_user else ft.Colors.AMBER_300),
@@ -1037,12 +1080,12 @@ def main(page: ft.Page) -> None:
         if not bubbles:
             bubbles.append(
                 ft.Container(
-                    padding=16,
+                    padding=14,
                     border_radius=12,
                     border=ft.Border.all(1, ft.Colors.with_opacity(0.1, ft.Colors.WHITE)),
                     content=ft.Text(
-                        "Привет! Я вижу все ваши проекты, задачи и финансы из базы SQLite.\n"
-                        "Могу составить план на день, оценить финансы или разбить цель на задачи — даже без API-ключа (или через ваш Ollama / OpenAI / DeepSeek).",
+                        "Привет! Я вижу все проекты, задачи и финансы из SQLite.\n"
+                        "Выберите быстрый вопрос ниже или напишите свой — работает и локально без ключа, и с OpenAI / DeepSeek / Ollama.",
                         color=ft.Colors.GREY_300,
                     ),
                 )
@@ -1052,47 +1095,57 @@ def main(page: ft.Page) -> None:
             [
                 ft.Row(
                     [
-                        ft.Text("AI-Ассистент (LLM + SQLite)", size=26, weight=ft.FontWeight.BOLD),
+                        ft.Text("AI-Ассистент", size=22 if mob else 26, weight=ft.FontWeight.BOLD),
                         ft.Row(
                             [
-                                ft.OutlinedButton(content="✨ Разбить цель в задачи", on_click=open_ai_decompose_dialog),
-                                ft.OutlinedButton(content="Очистить чат", on_click=lambda _: (db.clear_ai_history(), render(animate_tab=False))),
-                            ]
+                                ft.OutlinedButton(content="✨ Цель → Задачи", on_click=open_ai_decompose_dialog),
+                                ft.OutlinedButton(content="Очистить", on_click=lambda _: (db.clear_ai_history(), render(animate_tab=False))),
+                            ],
+                            wrap=True,
+                            spacing=6,
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    wrap=True,
+                    run_spacing=8,
                 ),
-                ft.Container(
-                    padding=12,
-                    border_radius=12,
-                    border=ft.Border.all(1, ft.Colors.with_opacity(0.1, ft.Colors.WHITE)),
-                    content=ft.Column(
-                        [
-                            ft.Row([url_f, model_f, key_f, ft.FilledButton(content="Сохранить", on_click=save_ai_settings)], spacing=10),
-                            ft.Row(
+                ft.ExpansionTile(
+                    title=ft.Text("Настройки нейросети (Ollama / OpenAI / DeepSeek)", size=13, weight=ft.FontWeight.W_600),
+                    initially_expanded=not mob,
+                    controls=[
+                        ft.Container(
+                            padding=10,
+                            content=ft.Column(
                                 [
-                                    ft.Text("Быстрые пресеты:", size=12, color=ft.Colors.GREY_400),
-                                    ft.TextButton(content="Ollama (локально)", on_click=lambda _: apply_preset("http://localhost:11434/v1/chat/completions", "qwen2.5:7b")),
-                                    ft.TextButton(content="OpenAI", on_click=lambda _: apply_preset("https://api.openai.com/v1/chat/completions", "gpt-4o-mini")),
-                                    ft.TextButton(content="DeepSeek", on_click=lambda _: apply_preset("https://api.deepseek.com/v1/chat/completions", "deepseek-chat")),
+                                    ft.ResponsiveRow([url_f, model_f, key_f], spacing=8, run_spacing=8),
+                                    ft.Row(
+                                        [
+                                            ft.TextButton(content="Ollama", on_click=lambda _: apply_preset("http://localhost:11434/v1/chat/completions", "qwen2.5:7b")),
+                                            ft.TextButton(content="OpenAI", on_click=lambda _: apply_preset("https://api.openai.com/v1/chat/completions", "gpt-4o-mini")),
+                                            ft.TextButton(content="DeepSeek", on_click=lambda _: apply_preset("https://api.deepseek.com/v1/chat/completions", "deepseek-chat")),
+                                            ft.FilledButton(content="Сохранить", on_click=save_ai_settings),
+                                        ],
+                                        wrap=True,
+                                        spacing=6,
+                                    ),
                                 ],
-                                spacing=6,
+                                spacing=8,
                             ),
-                        ],
-                        spacing=6,
-                    ),
+                        )
+                    ],
                 ),
                 ft.Row(
                     [
                         ft.OutlinedButton(content="План на сегодня", on_click=lambda _: send_question("Составь план на сегодня по моим активным задачам и приоритетам")),
-                        ft.OutlinedButton(content="Анализ финансов", on_click=lambda _: send_question("Проанализируй мои финансы, доходы, расходы и бюджеты")),
-                        ft.OutlinedButton(content="Риски проектов", on_click=lambda _: send_question("Какие риски есть по текущим проектам и задачам?")),
+                        ft.OutlinedButton(content="Финансы", on_click=lambda _: send_question("Проанализируй мои финансы, доходы, расходы и бюджеты")),
+                        ft.OutlinedButton(content="Риски", on_click=lambda _: send_question("Какие риски есть по текущим проектам и задачам?")),
                     ],
-                    spacing=8,
+                    wrap=True,
+                    spacing=6,
                 ),
                 ft.Container(
                     expand=True,
-                    padding=12,
+                    padding=10,
                     border_radius=12,
                     border=ft.Border.all(1, ft.Colors.with_opacity(0.08, ft.Colors.WHITE)),
                     content=ft.Column(bubbles, spacing=10, scroll=ft.ScrollMode.AUTO, expand=True),
@@ -1101,32 +1154,31 @@ def main(page: ft.Page) -> None:
                     [
                         prompt_f,
                         ft.FilledButton(
-                            content="Думаю..." if state["ai_busy"] else "Отправить",
-                            icon=ft.Icons.SEND,
+                            content="..." if state["ai_busy"] else ("→" if mob else "Отправить"),
+                            icon=None if mob else ft.Icons.SEND,
                             disabled=state["ai_busy"],
                             on_click=lambda _: send_question(),
                         ),
                     ],
-                    spacing=10,
+                    spacing=8,
                 ),
             ],
-            spacing=12,
+            spacing=10,
             expand=True,
         )
 
-    # ---------- НАВИГАЦИЯ И ТЕМА ----------
+    # ---------- АДАПТИВНАЯ НАВИГАЦИЯ (RAIL ДЛЯ ПК + NAVIGATIONBAR ДЛЯ ТЕЛЕФОНОВ) ----------
     def render(animate_tab: bool = True) -> None:
         builders = [build_dashboard, build_tasks, build_projects, build_finance, build_ai]
-        new_view = builders[state["tab"]]()
-        if animate_tab:
-            tab_switcher.content = new_view
-        else:
-            # Без пересоздания AnimatedSwitcher при вводе поиска — просто обновляем содержимое
-            tab_switcher.content = new_view
+        content_host.padding = 12 if is_mobile() else 24
+        tab_switcher.content = builders[state["tab"]]()
         page.update()
 
     def on_nav_change(e) -> None:
-        state["tab"] = e.control.selected_index
+        idx = e.control.selected_index
+        state["tab"] = idx
+        rail.selected_index = idx
+        nav_bar.selected_index = idx
         render(animate_tab=True)
 
     def toggle_theme(_) -> None:
@@ -1161,11 +1213,45 @@ def main(page: ft.Page) -> None:
         on_change=on_nav_change,
     )
 
+    rail_div = ft.VerticalDivider(width=1)
+
+    nav_bar = ft.NavigationBar(
+        selected_index=0,
+        on_change=on_nav_change,
+        destinations=[
+            ft.NavigationBarDestination(icon=ft.Icons.DASHBOARD_OUTLINED, selected_icon=ft.Icons.DASHBOARD, label="Обзор"),
+            ft.NavigationBarDestination(icon=ft.Icons.CHECK_BOX_OUTLINED, selected_icon=ft.Icons.CHECK_BOX, label="Задачи"),
+            ft.NavigationBarDestination(icon=ft.Icons.FOLDER_OUTLINED, selected_icon=ft.Icons.FOLDER, label="Проекты"),
+            ft.NavigationBarDestination(icon=ft.Icons.ACCOUNT_BALANCE_WALLET_OUTLINED, selected_icon=ft.Icons.ACCOUNT_BALANCE_WALLET, label="Финансы"),
+            ft.NavigationBarDestination(icon=ft.Icons.AUTO_AWESOME_OUTLINED, selected_icon=ft.Icons.AUTO_AWESOME, label="AI"),
+        ],
+    )
+
+    mobile_appbar = ft.AppBar(
+        leading=ft.Icon(ft.Icons.BOLT, color=ft.Colors.INDIGO_400),
+        title=ft.Text("PulseFlow AI", weight=ft.FontWeight.BOLD, size=18),
+        actions=[ft.IconButton(icon=ft.Icons.DARK_MODE_OUTLINED, on_click=toggle_theme)],
+    )
+
+    def sync_layout() -> None:
+        mob = is_mobile()
+        rail.visible = not mob
+        rail_div.visible = not mob
+        page.navigation_bar = nav_bar if mob else None
+        page.appbar = mobile_appbar if mob else None
+
+    def on_resize(_):
+        sync_layout()
+        render(animate_tab=False)
+
+    page.on_resize = on_resize
+    sync_layout()
+
     page.add(
         ft.Row(
             [
                 rail,
-                ft.VerticalDivider(width=1),
+                rail_div,
                 content_host,
             ],
             expand=True,
