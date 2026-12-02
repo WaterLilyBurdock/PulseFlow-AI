@@ -1,5 +1,8 @@
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import sqlite3
 from datetime import datetime
 from typing import Any
@@ -8,8 +11,14 @@ from typing import Any
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_data.db")
 
 
+def _hash_password(password: str, salt: str | None = None) -> tuple[str, str]:
+    salt_val = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt_val.encode("utf-8"), 150_000)
+    return dk.hex(), salt_val
+
+
 class Database:
-    """Слой работы с локальной базой данных SQLite для проектов, задач, финансов, заметок и AI."""
+    """Слой работы с локальной базой данных SQLite: пользователи, проекты, задачи, финансы, заметки и AI."""
 
     def __init__(self, db_path: str = DB_PATH):
         self.db_path = db_path
@@ -21,12 +30,27 @@ class Database:
         conn.execute("PRAGMA foreign_keys = ON;")
         return conn
 
+    def _ensure_column(self, conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+        cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
     def init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    full_name TEXT NOT NULL DEFAULT '',
+                    password_hash TEXT NOT NULL,
+                    salt TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS projects (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
                     name TEXT NOT NULL,
                     client TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'В работе',
@@ -47,6 +71,7 @@ class Database:
 
                 CREATE TABLE IF NOT EXISTS transactions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
                     project_id INTEGER,
                     kind TEXT NOT NULL CHECK (kind IN ('income', 'expense')),
                     amount REAL NOT NULL CHECK (amount > 0),
@@ -57,6 +82,7 @@ class Database:
 
                 CREATE TABLE IF NOT EXISTS notes (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
                     project_id INTEGER,
                     title TEXT NOT NULL,
                     body TEXT NOT NULL DEFAULT '',
@@ -71,15 +97,31 @@ class Database:
 
                 CREATE TABLE IF NOT EXISTS ai_history (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
                     role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
                     content TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
                 """
             )
-            count = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
-            if count == 0:
-                self._seed_demo_data(conn)
+            for tbl in ("projects", "transactions", "notes", "ai_history"):
+                self._ensure_column(conn, tbl, "user_id", "INTEGER NOT NULL DEFAULT 1")
+
+            user_cnt = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            if user_cnt == 0:
+                now = datetime.now().strftime("%Y-%m-%d")
+                pw_hash, salt = _hash_password("admin123")
+                cur = conn.execute(
+                    "INSERT INTO users (username, full_name, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)",
+                    ("admin", "Владислав", pw_hash, salt, now),
+                )
+                demo_uid = cur.lastrowid
+            else:
+                demo_uid = conn.execute("SELECT id FROM users ORDER BY id ASC LIMIT 1").fetchone()[0]
+
+            proj_cnt = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+            if proj_cnt == 0:
+                self._seed_demo_data(conn, demo_uid)
 
             defaults = {
                 "theme_mode": "dark",
@@ -90,17 +132,17 @@ class Database:
             for k, v in defaults.items():
                 conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
 
-    def _seed_demo_data(self, conn: sqlite3.Connection) -> None:
+    def _seed_demo_data(self, conn: sqlite3.Connection, user_id: int) -> None:
         now = datetime.now().strftime("%Y-%m-%d")
         projects = [
-            ("Лендинг и бот для сервиса", "SvoiLink", "В работе", 45000, now),
-            ("Аналитика продаж (DWH)", "RetailCorp", "В работе", 80000, now),
-            ("Портфолио разработчика", "Личный проект", "Готово", 0, now),
+            (user_id, "Лендинг и бот для сервиса", "SvoiLink", "В работе", 45000, now),
+            (user_id, "Аналитика продаж (DWH)", "RetailCorp", "В работе", 80000, now),
+            (user_id, "Портфолио разработчика", "Личный проект", "Готово", 0, now),
         ]
         pid_list = []
         for p in projects:
             cur = conn.execute(
-                "INSERT INTO projects (name, client, status, budget, created_at) VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO projects (user_id, name, client, status, budget, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 p,
             )
             pid_list.append(cur.lastrowid)
@@ -118,30 +160,68 @@ class Database:
             tasks,
         )
         txs = [
-            (p1, "income", 22500, "Предоплата 50% по проекту SvoiLink", now),
-            (p2, "income", 40000, "Аванс за этап DWH", now),
-            (p1, "expense", 1200, "Аренда VPS-сервера на месяц", now),
+            (user_id, p1, "income", 22500, "Предоплата 50% по проекту SvoiLink", now),
+            (user_id, p2, "income", 40000, "Аванс за этап DWH", now),
+            (user_id, p1, "expense", 1200, "Аренда VPS-сервера на месяц", now),
         ]
         conn.executemany(
-            "INSERT INTO transactions (project_id, kind, amount, note, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO transactions (user_id, project_id, kind, amount, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
             txs,
         )
         conn.execute(
-            "INSERT INTO notes (project_id, title, body, created_at) VALUES (?, ?, ?, ?)",
-            (p1, "Доступы и требования", "Проверить выдачу Политики-Конф.docx и текста оферты в Telegram.", now),
+            "INSERT INTO notes (user_id, project_id, title, body, created_at) VALUES (?, ?, ?, ?, ?)",
+            (user_id, p1, "Доступы и требования", "Проверить выдачу Политики-Конф.docx и текста оферты в Telegram.", now),
         )
 
+    # ---------- АВТОРИЗАЦИЯ И ПОЛЬЗОВАТЕЛИ ----------
+    def register_user(self, username: str, password: str, full_name: str = "") -> tuple[bool, str, dict[str, Any] | None]:
+        uname = username.strip().lower()
+        if len(uname) < 3 or len(password) < 4:
+            return False, "Логин от 3 символов, пароль от 4 символов.", None
+        pw_hash, salt = _hash_password(password)
+        now = datetime.now().strftime("%Y-%m-%d")
+        try:
+            with self._connect() as conn:
+                cur = conn.execute(
+                    "INSERT INTO users (username, full_name, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (uname, full_name.strip() or uname, pw_hash, salt, now),
+                )
+                uid = int(cur.lastrowid)
+                self._seed_demo_data(conn, uid)
+                user = dict(conn.execute("SELECT id, username, full_name, created_at FROM users WHERE id = ?", (uid,)).fetchone())
+                return True, "Аккаунт создан", user
+        except sqlite3.IntegrityError:
+            return False, "Такой логин уже занят.", None
+
+    def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
+        uname = username.strip().lower()
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM users WHERE LOWER(username) = ?", (uname,)).fetchone()
+            if not row:
+                return None
+            check_hash, _ = _hash_password(password, row["salt"])
+            if not hmac.compare_digest(check_hash, row["password_hash"]):
+                return None
+            return {"id": row["id"], "username": row["username"], "full_name": row["full_name"], "created_at": row["created_at"]}
+
+    def update_user_profile(self, user_id: int, full_name: str, new_password: str = "") -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE users SET full_name = ? WHERE id = ?", (full_name.strip(), user_id))
+            if new_password.strip():
+                pw_hash, salt = _hash_password(new_password.strip())
+                conn.execute("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?", (pw_hash, salt, user_id))
+
     # ---------- ПРОЕКТЫ ----------
-    def get_projects(self, search: str = "", status: str = "Все", sort_by: str = "new") -> list[dict[str, Any]]:
+    def get_projects(self, user_id: int, search: str = "", status: str = "Все", sort_by: str = "new") -> list[dict[str, Any]]:
         query = """
             SELECT p.*,
                    COUNT(t.id) AS total_tasks,
                    SUM(CASE WHEN t.status = 'Готово' THEN 1 ELSE 0 END) AS done_tasks
             FROM projects p
             LEFT JOIN tasks t ON t.project_id = p.id
-            WHERE 1=1
+            WHERE p.user_id = ?
         """
-        params: list[Any] = []
+        params: list[Any] = [user_id]
         if search.strip():
             query += " AND (LOWER(p.name) LIKE ? OR LOWER(p.client) LIKE ?)"
             like = f"%{search.strip().lower()}%"
@@ -159,12 +239,12 @@ class Database:
         with self._connect() as conn:
             return [dict(r) for r in conn.execute(query, params).fetchall()]
 
-    def add_project(self, name: str, client: str, budget: float, status: str = "В работе") -> int:
+    def add_project(self, user_id: int, name: str, client: str, budget: float, status: str = "В работе") -> int:
         now = datetime.now().strftime("%Y-%m-%d")
         with self._connect() as conn:
             cur = conn.execute(
-                "INSERT INTO projects (name, client, status, budget, created_at) VALUES (?, ?, ?, ?, ?)",
-                (name.strip(), client.strip(), status, budget, now),
+                "INSERT INTO projects (user_id, name, client, status, budget, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, name.strip(), client.strip(), status, budget, now),
             )
             return int(cur.lastrowid)
 
@@ -182,6 +262,7 @@ class Database:
     # ---------- ЗАДАЧИ ----------
     def get_tasks(
         self,
+        user_id: int,
         search: str = "",
         status: str = "Все",
         priority: str = "Все",
@@ -192,9 +273,9 @@ class Database:
             SELECT t.*, p.name AS project_name
             FROM tasks t
             JOIN projects p ON p.id = t.project_id
-            WHERE 1=1
+            WHERE p.user_id = ?
         """
-        params: list[Any] = []
+        params: list[Any] = [user_id]
         if search.strip():
             query += " AND (LOWER(t.title) LIKE ? OR LOWER(p.name) LIKE ?)"
             like = f"%{search.strip().lower()}%"
@@ -246,14 +327,14 @@ class Database:
             conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
     # ---------- ФИНАНСЫ ----------
-    def get_transactions(self, kind: str = "Все", project_id: int | None = None, search: str = "") -> list[dict[str, Any]]:
+    def get_transactions(self, user_id: int, kind: str = "Все", project_id: int | None = None, search: str = "") -> list[dict[str, Any]]:
         query = """
             SELECT tr.*, COALESCE(p.name, 'Без проекта') AS project_name
             FROM transactions tr
             LEFT JOIN projects p ON p.id = tr.project_id
-            WHERE 1=1
+            WHERE tr.user_id = ?
         """
-        params: list[Any] = []
+        params: list[Any] = [user_id]
         if kind in ("income", "expense"):
             query += " AND tr.kind = ?"
             params.append(kind)
@@ -268,12 +349,12 @@ class Database:
         with self._connect() as conn:
             return [dict(r) for r in conn.execute(query, params).fetchall()]
 
-    def add_transaction(self, project_id: int | None, kind: str, amount: float, note: str) -> int:
+    def add_transaction(self, user_id: int, project_id: int | None, kind: str, amount: float, note: str) -> int:
         now = datetime.now().strftime("%Y-%m-%d")
         with self._connect() as conn:
             cur = conn.execute(
-                "INSERT INTO transactions (project_id, kind, amount, note, created_at) VALUES (?, ?, ?, ?, ?)",
-                (project_id, kind, amount, note.strip(), now),
+                "INSERT INTO transactions (user_id, project_id, kind, amount, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (user_id, project_id, kind, amount, note.strip(), now),
             )
             return int(cur.lastrowid)
 
@@ -282,14 +363,14 @@ class Database:
             conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
 
     # ---------- ЗАМЕТКИ ----------
-    def get_notes(self, project_id: int | None = None) -> list[dict[str, Any]]:
+    def get_notes(self, user_id: int, project_id: int | None = None) -> list[dict[str, Any]]:
         query = """
             SELECT n.*, COALESCE(p.name, 'Общая') AS project_name
             FROM notes n
             LEFT JOIN projects p ON p.id = n.project_id
-            WHERE 1=1
+            WHERE n.user_id = ?
         """
-        params: list[Any] = []
+        params: list[Any] = [user_id]
         if project_id is not None:
             query += " AND n.project_id = ?"
             params.append(project_id)
@@ -297,12 +378,12 @@ class Database:
         with self._connect() as conn:
             return [dict(r) for r in conn.execute(query, params).fetchall()]
 
-    def add_note(self, project_id: int | None, title: str, body: str) -> int:
+    def add_note(self, user_id: int, project_id: int | None, title: str, body: str) -> int:
         now = datetime.now().strftime("%Y-%m-%d")
         with self._connect() as conn:
             cur = conn.execute(
-                "INSERT INTO notes (project_id, title, body, created_at) VALUES (?, ?, ?, ?)",
-                (project_id, title.strip(), body.strip(), now),
+                "INSERT INTO notes (user_id, project_id, title, body, created_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, project_id, title.strip(), body.strip(), now),
             )
             return int(cur.lastrowid)
 
@@ -323,33 +404,45 @@ class Database:
                 (key, value),
             )
 
-    def get_ai_history(self, limit: int = 30) -> list[dict[str, Any]]:
+    def get_ai_history(self, user_id: int, limit: int = 30) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM ai_history ORDER BY id DESC LIMIT ?", (limit,)
+                "SELECT * FROM ai_history WHERE user_id = ? ORDER BY id DESC LIMIT ?", (user_id, limit)
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
 
-    def add_ai_message(self, role: str, content: str) -> None:
+    def add_ai_message(self, user_id: int, role: str, content: str) -> None:
         now = datetime.now().strftime("%H:%M")
         with self._connect() as conn:
             conn.execute(
-                "INSERT INTO ai_history (role, content, created_at) VALUES (?, ?, ?)",
-                (role, content, now),
+                "INSERT INTO ai_history (user_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+                (user_id, role, content, now),
             )
 
-    def clear_ai_history(self) -> None:
+    def clear_ai_history(self, user_id: int) -> None:
         with self._connect() as conn:
-            conn.execute("DELETE FROM ai_history")
+            conn.execute("DELETE FROM ai_history WHERE user_id = ?", (user_id,))
 
     # ---------- СВОДКА И ЭКСПОРТ ----------
-    def get_summary(self) -> dict[str, Any]:
+    def get_summary(self, user_id: int) -> dict[str, Any]:
         with self._connect() as conn:
-            proj_cnt = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
-            task_total = conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
-            task_done = conn.execute("SELECT COUNT(*) FROM tasks WHERE status = 'Готово'").fetchone()[0]
-            income = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE kind = 'income'").fetchone()[0]
-            expense = conn.execute("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE kind = 'expense'").fetchone()[0]
+            proj_cnt = conn.execute("SELECT COUNT(*) FROM projects WHERE user_id = ?", (user_id,)).fetchone()[0]
+            task_total = conn.execute(
+                "SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.user_id = ?",
+                (user_id,),
+            ).fetchone()[0]
+            task_done = conn.execute(
+                "SELECT COUNT(*) FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.user_id = ? AND t.status = 'Готово'",
+                (user_id,),
+            ).fetchone()[0]
+            income = conn.execute(
+                "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE user_id = ? AND kind = 'income'",
+                (user_id,),
+            ).fetchone()[0]
+            expense = conn.execute(
+                "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE user_id = ? AND kind = 'expense'",
+                (user_id,),
+            ).fetchone()[0]
             return {
                 "projects": proj_cnt,
                 "tasks_total": task_total,
@@ -360,21 +453,20 @@ class Database:
                 "balance": float(income - expense),
             }
 
-    def export_json(self, target_path: str) -> None:
+    def export_json(self, user_id: int, target_path: str) -> None:
         data = {
             "exported_at": datetime.now().isoformat(),
-            "projects": self.get_projects(),
-            "tasks": self.get_tasks(),
-            "transactions": self.get_transactions(),
-            "notes": self.get_notes(),
+            "projects": self.get_projects(user_id),
+            "tasks": self.get_tasks(user_id),
+            "transactions": self.get_transactions(user_id),
+            "notes": self.get_notes(user_id),
         }
         with open(target_path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
 
-    def reset_demo(self) -> None:
+    def reset_demo(self, user_id: int) -> None:
         with self._connect() as conn:
-            conn.execute("DELETE FROM notes")
-            conn.execute("DELETE FROM transactions")
-            conn.execute("DELETE FROM tasks")
-            conn.execute("DELETE FROM projects")
-            self._seed_demo_data(conn)
+            conn.execute("DELETE FROM notes WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM transactions WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM projects WHERE user_id = ?", (user_id,))
+            self._seed_demo_data(conn, user_id)

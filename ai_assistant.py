@@ -5,11 +5,11 @@ from datetime import datetime, timedelta
 from typing import Any
 
 
-def build_db_context(db) -> str:
-    """Формирует компактный срез базы SQLite для системного промпта нейросети."""
-    s = db.get_summary()
-    projects = db.get_projects()
-    active_tasks = db.get_tasks(status="В работе")[:12]
+def build_db_context(db, user_id: int) -> str:
+    """Формирует компактный срез базы SQLite текущего пользователя для системного промпта нейросети."""
+    s = db.get_summary(user_id)
+    projects = db.get_projects(user_id)
+    active_tasks = db.get_tasks(user_id, status="В работе")[:12]
 
     proj_lines = [
         f"- {p['name']} (клиент: {p['client']}, бюджет: {p['budget']} ₽, задач: {p['done_tasks'] or 0}/{p['total_tasks'] or 0})"
@@ -30,6 +30,7 @@ def build_db_context(db) -> str:
 def call_llm(
     prompt: str,
     db,
+    user_id: int,
     base_url: str,
     model: str,
     api_key: str,
@@ -38,9 +39,8 @@ def call_llm(
     """
     Отправляет запрос в OpenAI-совместимый API (OpenAI, DeepSeek, Groq, Ollama).
     Возвращает (текст_ответа, режим: 'llm' | 'offline').
-    Если API недоступен или не настроен — автоматически переключается на умный офлайн-анализ по SQLite.
     """
-    context_text = build_db_context(db)
+    context_text = build_db_context(db, user_id)
     system_prompt = (
         "Ты — встроенный AI-ассистент в приложении управления проектами и финансами PulseFlow.\n"
         "Отвечай кратко, по делу, на русском языке.\n\n"
@@ -75,14 +75,14 @@ def call_llm(
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError):
             pass
 
-    return offline_advisor(prompt, db), "offline"
+    return offline_advisor(prompt, db, user_id), "offline"
 
 
-def offline_advisor(prompt: str, db) -> str:
+def offline_advisor(prompt: str, db, user_id: int) -> str:
     """Локальный интеллектуальный разбор по данным SQLite, если внешний LLM не подключён."""
-    s = db.get_summary()
-    projects = db.get_projects()
-    active_tasks = db.get_tasks(status="В работе")
+    s = db.get_summary(user_id)
+    projects = db.get_projects(user_id)
+    active_tasks = db.get_tasks(user_id, status="В работе")
     high_tasks = [t for t in active_tasks if t["priority"] == "Высокий"]
     q = prompt.lower()
 
@@ -91,9 +91,9 @@ def offline_advisor(prompt: str, db) -> str:
         total_budget = sum(p["budget"] for p in projects)
         return (
             f"[Офлайн AI-анализ финансов]\n"
-            f"• Доходы: {s['income']:,.0f} ₽ | Расходы: {s['expense']:,.0f} ₽ | Чистый баланс: {s['balance']:,.0f} ₽ (маржа {margin:.1f}%).\n"
-            f"• Суммарный бюджет всех проектов: {total_budget:,.0f} ₽ (недополучено ~{max(0, total_budget - s['income']):,.0f} ₽).\n"
-            f"• Рекомендация: зафиксируйте оставшиеся поступления по проектам с активными задачами и отслеживайте долю расходов."
+            f"- Доходы: {s['income']:,.0f} ₽ | Расходы: {s['expense']:,.0f} ₽ | Чистый баланс: {s['balance']:,.0f} ₽ (маржа {margin:.1f}%).\n"
+            f"- Суммарный бюджет всех проектов: {total_budget:,.0f} ₽ (остаток к получению ~{max(0, total_budget - s['income']):,.0f} ₽).\n"
+            f"- Рекомендация: зафиксируйте оставшиеся поступления по проектам с активными задачами и отслеживайте долю расходов."
         ).replace(",", " ")
 
     if any(w in q for w in ("план", "приоритет", "что делать", "задач", "риск")):
@@ -103,17 +103,17 @@ def offline_advisor(prompt: str, db) -> str:
         return (
             f"[Офлайн AI-планировщик]\n"
             f"Сейчас в работе {s['tasks_active']} задач (высокий приоритет: {len(high_tasks)}).\n"
-            f"Рекомендуемый фокус на сегодня:\n{top or '  Активных задач нет — можно взять новый проект!'}"
+            f"Рекомендуемый фокус на сегодня:\n{top or '  Активных задач нет — можно взять новый проект.'}"
         )
 
     return (
         f"[Локальный режим без API-ключа]\n"
-        f"Вижу в вашей базе {s['projects']} проектов, {s['tasks_active']} активных задач и баланс {s['balance']:,.0f} ₽.\n"
-        f"Спросите меня про «план на сегодня», «финансы и риски» или введите API-ключ / запустите Ollama в настройках AI ниже для полноценного диалога с LLM."
+        f"В вашей базе {s['projects']} проектов, {s['tasks_active']} активных задач и баланс {s['balance']:,.0f} ₽.\n"
+        f"Спросите про «план на сегодня», «финансы и риски» или укажите API-ключ / Ollama в настройках AI ниже."
     ).replace(",", " ")
 
 
-def decompose_goal(goal: str, db, base_url: str, model: str, api_key: str) -> tuple[list[dict[str, Any]], str]:
+def decompose_goal(goal: str, db, user_id: int, base_url: str, model: str, api_key: str) -> tuple[list[dict[str, Any]], str]:
     """Разбивает цель на 4 конкретные задачи (через LLM JSON или локальный планировщик)."""
     today = datetime.now()
     fallback = [
