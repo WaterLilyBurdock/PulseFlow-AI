@@ -1176,4 +1176,8 @@ def main(page: ft.Page) -> None:
 
 
 if __name__ == "__main__":
-    ft.run(main)
+    port = int(os.environ.get("PORT", "0"))
+    if port:
+        ft.run(main, host="0.0.0.0", port=port, view=ft.AppView.WEB_BROWSER)
+    else:
+        ft.run(main)
