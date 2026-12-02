@@ -270,9 +270,9 @@ def main(page: ft.Page) -> None:
         )
 
         async def run_decompose():
-            base_url = db.get_setting("ai_base_url")
-            model = db.get_setting("ai_model")
-            api_key = db.get_setting("ai_api_key")
+            base_url = db.get_setting("ai_base_url", user_id=uid())
+            model = db.get_setting("ai_model", user_id=uid())
+            api_key = db.get_setting("ai_api_key", user_id=uid())
             pid = int(proj_dd.value)
             goal = goal_f.value.strip()
             tasks_list, mode = await asyncio.to_thread(decompose_goal, goal, db, uid(), base_url, model, api_key)
@@ -1088,23 +1088,23 @@ def main(page: ft.Page) -> None:
     def build_ai() -> ft.Control:
         history = db.get_ai_history(uid())
         mob = is_mobile()
-        url_f = ft.TextField(col={"xs": 12, "md": 5}, label="API Endpoint", value=db.get_setting("ai_base_url"))
-        model_f = ft.TextField(col={"xs": 6, "md": 3}, label="Модель", value=db.get_setting("ai_model"))
-        key_f = ft.TextField(col={"xs": 6, "md": 4}, label="API Key", value=db.get_setting("ai_api_key"), password=True, can_reveal_password=True)
+        url_f = ft.TextField(col={"xs": 12, "md": 5}, label="API Endpoint", value=db.get_setting("ai_base_url", user_id=uid()))
+        model_f = ft.TextField(col={"xs": 6, "md": 3}, label="Модель", value=db.get_setting("ai_model", user_id=uid()))
+        key_f = ft.TextField(col={"xs": 6, "md": 4}, label="API Key", value=db.get_setting("ai_api_key", user_id=uid()), password=True, can_reveal_password=True)
         prompt_f = ft.TextField(hint_text="Спросите нейросеть о проектах, задачах...", expand=True, disabled=state["ai_busy"])
 
         def apply_preset(url: str, mdl: str) -> None:
             url_f.value = url
             model_f.value = mdl
-            db.set_setting("ai_base_url", url)
-            db.set_setting("ai_model", mdl)
+            db.set_setting("ai_base_url", url, user_id=uid())
+            db.set_setting("ai_model", mdl, user_id=uid())
             notify(f"Выбран пресет: {mdl}", ft.Colors.INDIGO_400)
             page.update()
 
         def save_ai_settings(_):
-            db.set_setting("ai_base_url", url_f.value or "")
-            db.set_setting("ai_model", model_f.value or "")
-            db.set_setting("ai_api_key", key_f.value or "")
+            db.set_setting("ai_base_url", url_f.value or "", user_id=uid())
+            db.set_setting("ai_model", model_f.value or "", user_id=uid())
+            db.set_setting("ai_api_key", key_f.value or "", user_id=uid())
             notify("Настройки нейросети сохранены", ft.Colors.GREEN_600)
 
         async def ask_async(question: str) -> None:
@@ -1117,9 +1117,9 @@ def main(page: ft.Page) -> None:
                 question,
                 db,
                 uid(),
-                db.get_setting("ai_base_url"),
-                db.get_setting("ai_model"),
-                db.get_setting("ai_api_key"),
+                db.get_setting("ai_base_url", user_id=uid()),
+                db.get_setting("ai_model", user_id=uid()),
+                db.get_setting("ai_api_key", user_id=uid()),
             )
             tag = "LLM" if mode == "llm" else "Локальный AI"
             db.add_ai_message(uid(), "assistant", f"[{tag}]\n{answer}")
@@ -1372,7 +1372,7 @@ def main(page: ft.Page) -> None:
     def toggle_theme(_) -> None:
         is_light = page.theme_mode == ft.ThemeMode.LIGHT
         page.theme_mode = ft.ThemeMode.DARK if is_light else ft.ThemeMode.LIGHT
-        db.set_setting("theme_mode", "dark" if is_light else "light")
+        db.set_setting("theme_mode", "dark" if is_light else "light", user_id=state["user"]["id"] if state["user"] else None)
         page.update()
 
     def logout() -> None:
@@ -1456,6 +1456,8 @@ def main(page: ft.Page) -> None:
         page.update()
 
     def mount_app_shell() -> None:
+        user_theme = db.get_setting("theme_mode", "dark", user_id=uid())
+        page.theme_mode = ft.ThemeMode.LIGHT if user_theme == "light" else ft.ThemeMode.DARK
         rail.selected_index = state["tab"]
         nav_bar.selected_index = state["tab"]
         sync_layout()

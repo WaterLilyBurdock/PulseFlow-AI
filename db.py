@@ -95,6 +95,14 @@ class Database:
                     value TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS user_settings (
+                    user_id INTEGER NOT NULL,
+                    key TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    PRIMARY KEY (user_id, key),
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+
                 CREATE TABLE IF NOT EXISTS ai_history (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL DEFAULT 1,
@@ -111,17 +119,10 @@ class Database:
             if user_cnt == 0:
                 now = datetime.now().strftime("%Y-%m-%d")
                 pw_hash, salt = _hash_password("admin123")
-                cur = conn.execute(
+                conn.execute(
                     "INSERT INTO users (username, full_name, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?)",
                     ("admin", "Владислав", pw_hash, salt, now),
                 )
-                demo_uid = cur.lastrowid
-            else:
-                demo_uid = conn.execute("SELECT id FROM users ORDER BY id ASC LIMIT 1").fetchone()[0]
-
-            proj_cnt = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
-            if proj_cnt == 0:
-                self._seed_demo_data(conn, demo_uid)
 
             defaults = {
                 "theme_mode": "dark",
@@ -187,7 +188,6 @@ class Database:
                     (uname, full_name.strip() or uname, pw_hash, salt, now),
                 )
                 uid = int(cur.lastrowid)
-                self._seed_demo_data(conn, uid)
                 user = dict(conn.execute("SELECT id, username, full_name, created_at FROM users WHERE id = ?", (uid,)).fetchone())
                 return True, "Аккаунт создан", user
         except sqlite3.IntegrityError:
@@ -392,17 +392,33 @@ class Database:
             conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
 
     # ---------- НАСТРОЙКИ И ИСТОРИЯ AI ----------
-    def get_setting(self, key: str, default: str = "") -> str:
+    def get_setting(self, key: str, default: str = "", user_id: int | None = None) -> str:
         with self._connect() as conn:
+            if user_id is not None:
+                row = conn.execute(
+                    "SELECT value FROM user_settings WHERE user_id = ? AND key = ?",
+                    (user_id, key),
+                ).fetchone()
+                if row:
+                    return row["value"]
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
             return row["value"] if row else default
 
-    def set_setting(self, key: str, value: str) -> None:
+    def set_setting(self, key: str, value: str, user_id: int | None = None) -> None:
         with self._connect() as conn:
-            conn.execute(
-                "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, value),
-            )
+            if user_id is not None:
+                conn.execute(
+                    """
+                    INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)
+                    ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value
+                    """,
+                    (user_id, key, value),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (key, value),
+                )
 
     def get_ai_history(self, user_id: int, limit: int = 30) -> list[dict[str, Any]]:
         with self._connect() as conn:
